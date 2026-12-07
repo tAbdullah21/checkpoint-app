@@ -1,0 +1,11 @@
+node_modules
+.git
+.env
+.env.*
+data/*.db*
+*.db*
+backups
+private
+acceptance-results
+coverage
+*.zip

@@ -7,10 +7,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { after, before, describe, it } = require('node:test');
-const { Client, startServerProcess, waitUntil } = require('../helpers');
+const { Client, startServerProcess } = require('../helpers');
 
 const databaseFile = path.join(os.tmpdir(), `checkpoint-test-production-${process.pid}-${Date.now()}.db`);
-const production = { DATABASE_PATH: databaseFile, NODE_ENV: 'production', SESSION_SECRET: 'production-test-secret', TRUST_PROXY: '' };
+const production = { DATABASE_PATH: databaseFile, NODE_ENV: 'production', SESSION_SECRET: 'production-test-secret-32-characters-minimum', TRUST_PROXY: '' };
 const viaHttpsProxy = (address = '203.0.113.10') => ({ headers: { 'x-forwarded-proto': 'https', 'x-forwarded-for': address } });
 
 after(() => {
@@ -77,10 +77,16 @@ describe('behind an HTTPS proxy (TRUST_PROXY=1)', () => {
   it('has no development mailbox, and logs that reset emails are not sent, without the address', async () => {
     assert.equal((await client().get('/dev/mailbox', viaHttpsProxy())).status, 404);
     const request = await client().post('/forgot-password', { email: 'proxy@checkpoint.test' }, viaHttpsProxy('198.51.100.20'));
-    assert.equal(request.status, 302, 'the visitor sees the usual "check your inbox" page');
-    assert.equal(request.location, '/forgot-password/sent');
-    const warning = 'An email ("Reset your Checkpoint password") was not sent: no mail service is configured.';
-    await waitUntil(() => server.errors().includes(warning), { what: 'the warning in the server log' });
+    assert.equal(request.status, 503, 'recovery reports temporary unavailability when email is not configured');
+    assert.ok(request.body.includes('temporarily unavailable'));
+    const unknown = await client().post('/forgot-password', { email:'unknown@checkpoint.test' }, viaHttpsProxy('198.51.100.21'));
+    assert.equal(unknown.status,503);
     assert.ok(!server.errors().includes('proxy@checkpoint.test'), 'the address is personal data');
   });
+});
+
+it('rejects weak or copied placeholder production secrets', async () => {
+  for (const secret of ['short', 'replace-this-with-a-long-random-secret', 'checkpoint-development-secret-change-before-deployment']) {
+    await assert.rejects(startServerProcess({ ...production, SESSION_SECRET: secret }), /non-default secret/);
+  }
 });

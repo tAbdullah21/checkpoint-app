@@ -5,14 +5,13 @@
     <div class="page-head-copy">
       <p class="eyebrow">PICKED FOR YOU <span class="ai-tag">AI</span></p>
       <h1>Your next <span class="gradient-text-ai">favorite</span> game</h1>
-      <p><%= isColdStart
+      <p><%= matchingUnavailable ? 'Popular suggestions while personal matching recovers.' : isColdStart
         ? 'Tell Checkpoint what you like and these picks become personal.'
         : `Ranked from your library, ratings and favorite genres (${plural(knownCount, 'game')} so far).` %></p>
     </div>
     <div class="page-head-actions">
-      <a class="button button-secondary" href="/welcome">Tune your preferences</a>
       <a class="button button-ghost" href="/for-you/hidden">Hidden games</a>
-      <% if (pickerCandidates.length > 1) { %>
+      <% if (pickerCandidates.length > 0) { %>
         <button class="button button-ai" type="button" data-picker-open><%- icon('dice') %>Pick my next game</button>
       <% } %>
     </div>
@@ -22,7 +21,7 @@
   <% if (matchingUnavailable) { %>
     <p class="panel" role="status">Personal matching is temporarily unavailable. Showing popular games for now.</p>
   <% } %>
-  <% if (isColdStart) { %>
+  <% if (isColdStart && !matchingUnavailable) { %>
     <section class="panel coldstart-panel">
       <div>
         <p class="eyebrow">Your taste profile</p>
@@ -34,9 +33,11 @@
         <a class="button button-secondary" href="/profile/edit">Choose favorite genres</a>
       </div>
     </section>
-  <% } else { %>
+  <% } else if (!isColdStart && picks.length) { %>
     <% const first = picks[0]; %>
-    <h2 class="section-title">Your top 5 matches</h2>
+    <h2 class="section-title">Your top <%= Math.min(5, picks.length) %> matches</h2>
+    <p class="muted">Match percentages describe relative similarity to your taste, not prediction accuracy.</p>
+    <% if (picks.length > 0 && picks.length < 5) { %><p role="status">Only <%= plural(picks.length, 'eligible game') %> remain after excluding your rated, saved, and hidden games.</p><% } %>
     <div class="foryou-top">
       <section class="panel dna-panel" aria-labelledby="dna-title">
         <div class="panel-head">
@@ -119,7 +120,7 @@
       <div class="section-head">
         <div>
           <p class="eyebrow"><%= isColdStart ? 'Start here' : 'More picks' %></p>
-          <h2 id="more-picks-title"><%= isColdStart ? 'Popular with Checkpoint players' : 'Also worth your time' %></h2>
+          <h2 id="more-picks-title"><%= isColdStart ? 'Highly rated in the catalogue' : 'Also worth your time' %></h2>
         </div>
       </div>
       <div class="pick-grid">
@@ -187,7 +188,7 @@
 
 </main>
 
-<% if (pickerCandidates.length > 1) { %>
+<% if (pickerCandidates.length > 0) { %>
   <%- include('partials/picker', { candidates: pickerCandidates, pickerSource }) %>
 <% } %>
 

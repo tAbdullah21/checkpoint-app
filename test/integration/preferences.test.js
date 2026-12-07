@@ -19,13 +19,16 @@ it('opens first-visit setup after registration and preserves the intended destin
 it('validates preferences and ratings atomically and accepts optional half-star ratings', async () => {
   let response = await player.post('/welcome', { genres:'Unknown', game0:'elden-ring', rating0:'4.5' });
   assert.equal(response.status,422);
+  assert.equal((await player.post('/welcome',{ game0:'hades',rating0:'4.2' })).status,422);
+  assert.equal((await player.post('/welcome',{game0:'hades',rating0:'4',game1:'hades',rating1:'5'})).status,422);
   response = await player.post('/welcome', { genres:'RPG', platform:'steam', game0:'elden-ring', rating0:'4.5' });
   assert.equal(response.location,'/for-you');
   const page = await player.get('/for-you');
+  assert.equal((await player.get('/welcome')).location, '/for-you');
+  assert.equal((await player.post('/welcome', {genres:'Sports'})).location, '/for-you');
+  assert.ok(!page.body.includes('Tune your preferences'));
   assert.ok(page.body.includes('Because you rated Elden Ring 4.5★'));
   assert.ok(!page.body.includes('action="/for-you/elden-ring/dismiss"'));
-  assert.equal((await player.post('/welcome',{ game0:'hades',rating0:'4.2' })).status,422);
-  assert.equal((await player.post('/welcome',{game0:'hades',rating0:'4',game1:'hades',rating1:'5'})).status,422);
 });
 it('persists private dismissal, removes the pick, and lets only its owner restore it', async () => {
   const page = await player.get('/for-you');
@@ -53,7 +56,7 @@ it('combines catalogue filters and retains them in navigation', async () => {
   assert.ok(cards.length > 0);
   for (const card of cards) {
     const year = Number(card.match(/<p>(\d{4}) ·/)[1]);
-    const rating = Number(card.match(/title="Checkpoint rating">[\s\S]*?<\/svg>([\d.]+)/)[1]);
+    const rating = Number(card.match(/title="[^"]*">[\s\S]*?<\/svg>([\d.]+)/)[1]);
     assert.ok(year >= 2020 && year <= 2025);
     assert.ok(rating >= 4.5);
   }

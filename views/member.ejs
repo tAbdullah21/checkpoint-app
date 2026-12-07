@@ -19,6 +19,7 @@
           <% if (!isPrivate) { %><span class="level-badge" title="<%= progression.xp %> XP">Lv <%= progression.level %> · <%= progression.title %></span><% } %>
         </p>
         <h1><%= member.name %></h1>
+        <% if (member.username) { %><p class="muted">@<%= member.username %></p><% } %>
         <% if (!isPrivate) { %><p class="profile-meta">
           <span><%- icon('calendar', 'icon-sm') %>Member since <%= joined %></span>
           <% if (!isPrivate && platform) { %><span><%- icon('gamepad', 'icon-sm') %><%= platform %></span><% } %>

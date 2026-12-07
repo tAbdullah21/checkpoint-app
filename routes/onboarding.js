@@ -1,6 +1,6 @@
 const express = require('express');
 const { findUserById, listFeaturedGames, findGameBySlug, findUserReview, upsertReview, transaction } = require('../database/database');
-const { finishSetup, savePreferences } = require('../database/preferences');
+const { finishSetup, savePreferences, setupCompleted } = require('../database/preferences');
 const { requireLogin } = require('../lib/auth');
 const { safeLocalPath } = require('../lib/members');
 const router = express.Router();
@@ -31,6 +31,7 @@ function readRatings(body) {
   return { ratings, errors };
 }
 router.use('/welcome', requireLogin('Log in to set up your preferences.'));
+router.use('/welcome', (req, res, next) => setupCompleted(req.session.user.id) ? res.redirect('/for-you') : next());
 router.get('/welcome', (req, res) => formPage(res, req.session.user.id, safeLocalPath(req.query.next, '/for-you')));
 router.post('/welcome', (req, res) => {
   const id = req.session.user.id;

@@ -13,7 +13,7 @@ const router = express.Router();
 // Candidates for the "Pick my next game" spinner: the wishlist when it has a choice, else the top picks.
 function pickerFor(userId, picks) {
   const wishlist = listUserLibrary(userId).filter((entry) => entry.status === 'want_to_play');
-  if (wishlist.length >= 2) {
+  if (wishlist.length >= 1) {
     const matches = matchMapFor(userId);
     return { source: 'wishlist', candidates: wishlist.map((game) => ({ ...game, match: matches.get(game.slug) || null })) };
   }

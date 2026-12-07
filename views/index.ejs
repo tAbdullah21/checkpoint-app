@@ -10,7 +10,7 @@
           <h1>Ready for your next <span class="gradient-text">checkpoint</span>?</h1>
         </div>
         <div class="dash-greeting-actions">
-          <% if (dashboard.pickerCandidates.length > 1) { %>
+          <% if (dashboard.pickerCandidates.length > 0) { %>
             <button class="button button-ai" type="button" data-picker-open><%- icon('dice') %>Pick my next game</button>
           <% } %>
           <a class="button button-secondary" href="/library"><%- icon('columns') %>Library board</a>
@@ -388,7 +388,7 @@
   <% } %>
 </main>
 
-<% if (currentUser && dashboard.pickerCandidates.length > 1) { %>
+<% if (currentUser && dashboard.pickerCandidates.length > 0) { %>
   <%- include('partials/picker', { candidates: dashboard.pickerCandidates, pickerSource: dashboard.pickerSource }) %>
 <% } %>
 

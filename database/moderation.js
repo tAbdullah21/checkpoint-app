@@ -53,6 +53,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS moderation_log_author_idx ON moderation_log (author_id) WHERE author_id IS NOT NULL;
 `);
 
+if (!db.prepare('PRAGMA table_info(moderation_log)').all().some((column) => column.name === 'decision_note')) {
+  db.exec("ALTER TABLE moderation_log ADD COLUMN decision_note TEXT NOT NULL DEFAULT '' CHECK(length(decision_note) <= 300)");
+}
+
 // What the queue shows for each reported item, the same columns for reviews and replies.
 const openItems = (kind) => {
   const review = kind === 'review';
@@ -118,7 +122,7 @@ const statements = {
     VALUES (:moderatorId, :action, :authorId, :gameId, :reason, :content, :reportCount)
   `),
   listLog: db.prepare(`
-    SELECT l.id, l.action, l.reason, l.content, l.report_count, l.created_at,
+    SELECT l.id, l.action, l.reason, l.decision_note, l.content, l.report_count, l.created_at,
       m.id AS moderator_id, m.name AS moderator_name, a.id AS author_id, a.name AS author_name,
       g.slug AS game_slug, g.title AS game_title
     FROM moderation_log l
@@ -209,7 +213,7 @@ function removeContent({ kind, id, moderatorId, reason }) {
 // Keeps a reported review or reply: its open reports are closed as "kept" (the same members cannot report it
 // again, others can), the decision is logged and the reporters are told. The author is not told: they never
 // learn that their post was reported.
-function keepContent({ kind, id, moderatorId }) {
+function keepContent({ kind, id, moderatorId, decisionNote = 'Reviewed the reported content; no community rule violation found.' }) {
   return transaction(() => {
     const target = findReportTarget(kind, id);
     if (!target) return null;
@@ -221,6 +225,7 @@ function keepContent({ kind, id, moderatorId }) {
       moderatorId, action: review ? 'keep_review' : 'keep_reply', authorId: target.user_id, gameId: target.game_id,
       reason: '', content: target.content, reportCount: reporters.length,
     });
+    db.prepare('UPDATE moderation_log SET decision_note = ? WHERE id = last_insert_rowid()').run(decisionNote);
     for (const reporterId of reporters) {
       notifyFromCheckpoint({ userId: reporterId, type: 'report_resolved', key: `report:${kind}:${target.id}`, gameId: target.game_id, detail: `${kind}:kept` });
     }

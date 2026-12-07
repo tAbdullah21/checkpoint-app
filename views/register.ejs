@@ -29,6 +29,15 @@
         </div>
 
         <div class="field">
+          <label for="username">Username</label>
+          <div class="input-with-icon">
+            <%- icon('user') %>
+            <input id="username" name="username" type="text" value="<%= values.username || '' %>" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="24" pattern="[a-zA-Z][a-zA-Z0-9_]{2,23}" placeholder="Choose your username" aria-describedby="username-help" required>
+          </div>
+          <p id="username-help" class="field-hint">Your unique @username. Start with a letter; use 3–24 letters, numbers or underscores. Saved in lowercase. You can change it in Edit profile.</p>
+        </div>
+
+        <div class="field">
           <label for="email">Email address</label>
           <div class="input-with-icon">
             <%- icon('message') %>

@@ -445,6 +445,8 @@ kbd {
 }
 
 .toast p {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text);
   font-size: 0.9rem;
   font-weight: 500;
@@ -453,8 +455,8 @@ kbd {
 
 .toast-close {
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   place-items: center;
   border: 0;
   border-radius: 8px;

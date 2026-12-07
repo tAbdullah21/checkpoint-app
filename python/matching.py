@@ -133,7 +133,7 @@ def match(payload):
         slug = game['slug']
         vector = vectors[slug]
         similarity = dot(profile, vector)
-        score = .82*similarity + .18*max(0, min(5, float(game.get('rating') or 0)))/5
+        score = max(0, min(1, .82*similarity + .18*max(0, min(5, float(game.get('rating') or 0)))/5))
         if not profile:
             scores.append({'slug': slug, 'score': None, 'similarity': None, 'match': None, 'reason': 'Popular with Checkpoint players', 'traits': [game.get('genre', '')], 'basedOn': None})
             continue

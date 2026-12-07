@@ -13,12 +13,11 @@ const db = new DatabaseSync(databasePath, {
   enableForeignKeyConstraints: true,
 });
 
-// WAL lets pages read while a write is running. synchronous = NORMAL is the setting SQLite recommends with WAL:
-// a commit no longer waits for the disk to confirm every write (only checkpoints do), and the database cannot be
-// corrupted by a crash; at worst a power cut loses the last few seconds of changes.
+// WAL lets pages read while a write runs. FULL syncs committed writes for durable storage:
+// each commit syncs its write-ahead log before acknowledging the saved change.
 db.exec(`
   PRAGMA journal_mode = WAL;
-  PRAGMA synchronous = NORMAL;
+  PRAGMA synchronous = FULL;
 
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,6 +33,7 @@ const userColumns = new Set(
 );
 
 const userMigrations = [
+  ['username', "ALTER TABLE users ADD COLUMN username TEXT COLLATE NOCASE CHECK(username IS NULL OR (length(username) BETWEEN 3 AND 24 AND username NOT GLOB '*[^a-z0-9_]*'))"],
   ['bio', "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT '' CHECK(length(bio) <= 280)"],
   ['steam_id', "ALTER TABLE users ADD COLUMN steam_id TEXT NOT NULL DEFAULT '' CHECK(length(steam_id) <= 64)"],
   ['psn_id', "ALTER TABLE users ADD COLUMN psn_id TEXT NOT NULL DEFAULT '' CHECK(length(psn_id) <= 32)"],
@@ -79,11 +79,20 @@ db.exec(`
   ) STRICT;
 `);
 
+db.exec(`
+  UPDATE users SET username = 'player_' || id WHERE username IS NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users(username COLLATE NOCASE);
+  CREATE TRIGGER IF NOT EXISTS users_default_username AFTER INSERT ON users WHEN NEW.username IS NULL
+  BEGIN UPDATE users SET username = 'player_' || NEW.id WHERE id = NEW.id; END;
+`);
+
 const gameColumns = new Set(
   db.prepare('PRAGMA table_info(games)').all().map((column) => column.name),
 );
 
 const gameMigrations = [
+  ['operator_managed', 'ALTER TABLE games ADD COLUMN operator_managed INTEGER NOT NULL DEFAULT 0 CHECK(operator_managed IN (0,1))'],
+  ['catalogue_source', "ALTER TABLE games ADD COLUMN catalogue_source TEXT NOT NULL DEFAULT '' CHECK(length(catalogue_source) <= 400)"],
   ['description', "ALTER TABLE games ADD COLUMN description TEXT NOT NULL DEFAULT '' CHECK(length(description) <= 600)"],
   ['platforms', "ALTER TABLE games ADD COLUMN platforms TEXT NOT NULL DEFAULT '' CHECK(length(platforms) <= 100)"],
   ['tags', "ALTER TABLE games ADD COLUMN tags TEXT NOT NULL DEFAULT '' CHECK(length(tags) <= 200)"],
@@ -165,6 +174,7 @@ const seedGameStatement = db.prepare(`
     description = excluded.description,
     platforms = excluded.platforms,
     tags = excluded.tags
+  WHERE games.operator_managed = 0
 `);
 
 const gameSeeds = [
@@ -241,48 +251,38 @@ if (process.env.CATALOG_EXTENDED !== '0') {
 }
 
 const findUserByEmailStatement = db.prepare(`
-  SELECT id, name, email, password_hash, bio, steam_id, psn_id, xbox_id,
+  SELECT id, name, username, email, password_hash, bio, steam_id, psn_id, xbox_id,
     steam_visible, psn_visible, xbox_visible, preferred_platform, favorite_genres, profile_public, role, created_at
   FROM users
   WHERE email = ?
 `);
 
 const findUserByIdStatement = db.prepare(`
-  SELECT id, name, email, bio, steam_id, psn_id, xbox_id,
+  SELECT id, name, username, email, bio, steam_id, psn_id, xbox_id,
     steam_visible, psn_visible, xbox_visible, preferred_platform, favorite_genres, profile_public, role, created_at
   FROM users
   WHERE id = ?
 `);
 
 const createUserStatement = db.prepare(`
-  INSERT INTO users (name, email, password_hash)
-  VALUES (?, ?, ?)
+  INSERT INTO users (name, email, password_hash, username)
+  VALUES (?, ?, ?, ?)
 `);
 
 const updateUserProfileStatement = db.prepare(`
   UPDATE users
-  SET name = ?, bio = ?, steam_id = ?, psn_id = ?, xbox_id = ?,
+  SET name = ?, username = ?, bio = ?, steam_id = ?, psn_id = ?, xbox_id = ?,
     steam_visible = ?, psn_visible = ?, xbox_visible = ?, preferred_platform = ?, favorite_genres = ?,
     profile_public = ?
   WHERE id = ?
 `);
 
-// Bayesian weighted rating: (v / (v + m)) * R + (m / (v + m)) * C
-// v = review count for this game, R = average rating for this game
-// m = minimum reviews to qualify (tunable, using 3 as a reasonable default for small dataset)
-// C = global average rating across all games
-// This prevents games with 1-2 reviews from dominating "top rated" lists
-const BAYESIAN_M = 3; // minimum review count threshold
-
+// Show the actual member average; unrated games retain their catalogue score.
 const listGamesForUserStatement = db.prepare(`
   SELECT g.id, g.slug, g.title, g.release_year AS year, g.genre,
     CASE
       WHEN COUNT(r.id) > 0 THEN
-        ROUND(
-          (COUNT(r.id) * 1.0 / (COUNT(r.id) + ${BAYESIAN_M})) * AVG(r.rating) +
-          (${BAYESIAN_M} * 1.0 / (COUNT(r.id) + ${BAYESIAN_M})) * (SELECT AVG(rating) FROM reviews),
-          1
-        )
+        ROUND(AVG(r.rating), 1)
       ELSE g.rating
     END AS rating,
     g.rating AS catalogue_rating, COUNT(r.id) AS review_count, g.image, g.description, g.platforms, g.tags,
@@ -299,11 +299,7 @@ const searchGamesForUserStatement = db.prepare(`
   SELECT g.id, g.slug, g.title, g.release_year AS year, g.genre,
     CASE
       WHEN COUNT(r.id) > 0 THEN
-        ROUND(
-          (COUNT(r.id) * 1.0 / (COUNT(r.id) + ${BAYESIAN_M})) * AVG(r.rating) +
-          (${BAYESIAN_M} * 1.0 / (COUNT(r.id) + ${BAYESIAN_M})) * (SELECT AVG(rating) FROM reviews),
-          1
-        )
+        ROUND(AVG(r.rating), 1)
       ELSE g.rating
     END AS rating,
     g.rating AS catalogue_rating, COUNT(r.id) AS review_count, g.image, g.description, g.platforms, g.tags,
@@ -324,11 +320,7 @@ const findGameBySlugStatement = db.prepare(`
   SELECT g.id, g.slug, g.title, g.release_year AS year, g.genre,
     CASE
       WHEN COUNT(r.id) > 0 THEN
-        ROUND(
-          (COUNT(r.id) * 1.0 / (COUNT(r.id) + ${BAYESIAN_M})) * AVG(r.rating) +
-          (${BAYESIAN_M} * 1.0 / (COUNT(r.id) + ${BAYESIAN_M})) * (SELECT AVG(rating) FROM reviews),
-          1
-        )
+        ROUND(AVG(r.rating), 1)
       ELSE g.rating
     END AS rating,
     g.rating AS catalogue_rating, COUNT(r.id) AS review_count, g.image, g.description, g.platforms, g.tags,
@@ -344,7 +336,10 @@ const findGameBySlugStatement = db.prepare(`
 // The featured reel (catalogue and home pages): well-known games that have wide artwork and a trailer, most-reviewed
 // on Steam first.
 const listFeaturedGamesStatement = db.prepare(`
-  SELECT slug, title, release_year AS year, genre, rating, image, description, steam_appid, trailer_path, media
+  SELECT slug, title, release_year AS year, genre,
+    COALESCE((SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.game_id = games.id), rating) AS rating,
+    (SELECT COUNT(*) FROM reviews r WHERE r.game_id = games.id) AS review_count,
+    image, description, steam_appid, trailer_path, media
   FROM games
   WHERE trailer_path <> '' AND json_extract(media, '$.hero') <> ''
   ORDER BY COALESCE(json_extract(media, '$.steamReviews'), 0) DESC, id
@@ -361,14 +356,10 @@ const listUserLibraryStatement = db.prepare(`
   SELECT g.id, g.slug, g.title, g.release_year AS year, g.genre,
     CASE
       WHEN COUNT(r.id) > 0 THEN
-        ROUND(
-          (COUNT(r.id) * 1.0 / (COUNT(r.id) + ${BAYESIAN_M})) * AVG(r.rating) +
-          (${BAYESIAN_M} * 1.0 / (COUNT(r.id) + ${BAYESIAN_M})) * (SELECT AVG(rating) FROM reviews),
-          1
-        )
+        ROUND(AVG(r.rating), 1)
       ELSE g.rating
     END AS rating,
-    g.image, ul.status, ul.is_favorite, ul.added_at, ul.updated_at
+    g.rating AS catalogue_rating, COUNT(r.id) AS review_count, g.image, ul.status, ul.is_favorite, ul.added_at, ul.updated_at
   FROM user_library ul
   JOIN games g ON g.id = ul.game_id
   LEFT JOIN reviews r ON r.game_id = g.id
@@ -453,18 +444,23 @@ function findUserByEmail(email) {
   return findUserByEmailStatement.get(email);
 }
 
+function usernameTaken(username, id = 0) {
+  return Boolean(db.prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE AND id <> ?').get(username, id));
+}
+
 function findUserById(id) {
   return findUserByIdStatement.get(id);
 }
 
-function createUser({ name, email, passwordHash }) {
-  const result = createUserStatement.run(name, email, passwordHash);
+function createUser({ name, email, passwordHash, username = null }) {
+  const result = createUserStatement.run(name, email, passwordHash, username);
   return findUserById(result.lastInsertRowid);
 }
 
 function updateUserProfile({
   id,
   name,
+  username,
   bio,
   steamId,
   psnId,
@@ -478,6 +474,7 @@ function updateUserProfile({
 }) {
   updateUserProfileStatement.run(
     name,
+    username ?? findUserById(id).username,
     bio,
     steamId,
     psnId,
@@ -496,11 +493,18 @@ function updateUserProfile({
 // The catalogue with ratings changes only when games or reviews change, but almost every page reads it, so the rows
 // for "no viewer" are kept and reused while this version stays the same; the viewer's library statuses are merged
 // in from one small query. Any review written, edited or deleted changes the version.
-const catalogueVersionStatement = db.prepare(`
-  SELECT (SELECT COUNT(*) FROM games) || ':' || (SELECT COUNT(*) FROM reviews) || ':' ||
-    (SELECT COALESCE(MAX(id), 0) FROM reviews) || ':' || (SELECT COALESCE(SUM(rating), 0) FROM reviews) || ':' ||
-    (SELECT COALESCE(MAX(updated_at), '') FROM reviews) AS version
+// A monotonic revision catches metadata edits and same-second rating swaps, including external writes.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS catalogue_revision (id INTEGER PRIMARY KEY CHECK(id = 1), revision INTEGER NOT NULL);
+  INSERT OR IGNORE INTO catalogue_revision VALUES (1, 0);
 `);
+for (const table of ['games', 'reviews']) {
+  for (const action of ['INSERT', 'UPDATE', 'DELETE']) {
+    db.exec(`CREATE TRIGGER IF NOT EXISTS revision_${table}_${action} AFTER ${action} ON ${table}
+      BEGIN UPDATE catalogue_revision SET revision = revision + 1 WHERE id = 1; END;`);
+  }
+}
+const catalogueVersionStatement = db.prepare('SELECT CAST(revision AS TEXT) AS version FROM catalogue_revision WHERE id = 1');
 const libraryStatusesStatement = db.prepare('SELECT game_id, status, is_favorite FROM user_library WHERE user_id = ?');
 let catalogueCache = { version: null, rows: [] };
 
@@ -636,6 +640,7 @@ module.exports = {
   closeDatabase,
   countFavoriteGames,
   createUser,
+  usernameTaken,
   deleteReview,
   findGameBySlug,
   findLibraryGame,

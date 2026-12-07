@@ -96,7 +96,7 @@ describe('stopping the server', { skip: process.platform === 'win32' && 'Windows
   it('turns new visitors away but finishes the request already running', async () => {
     const file = temporaryDatabase('running');
     const server = await startServerProcess({ DATABASE_PATH: file });
-    const form = formBody({ name: 'Late Laila', email: 'laila@checkpoint.test', password: 'Checkpoint123', confirmPassword: 'Checkpoint123' });
+    const form = formBody({ name: 'Late Laila', username:'late_laila', email: 'laila@checkpoint.test', password: 'Checkpoint123', confirmPassword: 'Checkpoint123' });
 
     // A sign-up whose form is still on its way: "Expect: 100-continue" makes the server confirm it has the
     // request before the form is sent, so the stop signal arrives in the middle of it.

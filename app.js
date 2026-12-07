@@ -142,8 +142,12 @@ app.get('/images/covers/:file', async (req, res, next) => {
   }
 });
 
-if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
-  throw new Error('SESSION_SECRET must be set when NODE_ENV is production.');
+if (process.env.NODE_ENV === 'production') {
+  const secret = process.env.SESSION_SECRET || '';
+  if (!secret) throw new Error('SESSION_SECRET must be set when NODE_ENV is production.');
+  if (secret.length < 32 || /replace-this|checkpoint-development|change-before/i.test(secret)) {
+    throw new Error('SESSION_SECRET must be a non-default secret of at least 32 characters.');
+  }
 }
 
 // Sessions live in the SQLite database (database/session-store.js), so a restart does not sign anyone out.
@@ -193,6 +197,13 @@ app.use((req, res, next) => {
 });
 
 app.use(verifySameOrigin);
+// Prepare personal results without blocking the event loop. Static files and health checks bypass this.
+app.use(async (req, res, next) => {
+  try {
+    if (req.method === 'GET' && req.session.user) await require('./lib/recommendations').prepareMatching(req.session.user.id);
+    next();
+  } catch (error) { next(error); }
+});
 
 app.use(homeRoutes);
 app.use(authRoutes);

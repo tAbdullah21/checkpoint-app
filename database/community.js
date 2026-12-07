@@ -116,7 +116,7 @@ const statements = {
 
   // Members and follows ------------------------------------------------------
   members: db.prepare(`
-    SELECT u.id, u.name, u.bio, u.preferred_platform, u.favorite_genres, u.created_at,
+    SELECT u.id, u.name, u.username, u.bio, u.preferred_platform, u.favorite_genres, u.created_at,
       (SELECT COUNT(*) FROM user_library ul WHERE ul.user_id = u.id) AS game_count,
       (SELECT COUNT(*) FROM reviews r WHERE r.user_id = u.id) AS review_count,
       (SELECT COUNT(*) FROM follows f WHERE f.followed_id = u.id) AS follower_count,
@@ -127,12 +127,12 @@ const statements = {
       )) AS preview_images
     FROM users u
     WHERE (u.profile_public = 1 OR u.id = :viewer)
-      AND (:query = '' OR u.name LIKE '%' || :query || '%' COLLATE NOCASE)
+      AND (:query = '' OR u.name LIKE '%' || :query || '%' COLLATE NOCASE OR u.username LIKE '%' || :query || '%' COLLATE NOCASE)
     ORDER BY follower_count DESC, review_count DESC, game_count DESC, u.created_at DESC
     LIMIT 60
   `),
   member: db.prepare(`
-    SELECT u.id, u.name, u.bio, u.steam_id, u.psn_id, u.xbox_id, u.steam_visible, u.psn_visible, u.xbox_visible,
+    SELECT u.id, u.name, u.username, u.bio, u.steam_id, u.psn_id, u.xbox_id, u.steam_visible, u.psn_visible, u.xbox_visible,
       u.preferred_platform, u.favorite_genres, u.profile_public, u.created_at,
       (SELECT COUNT(*) FROM follows f WHERE f.followed_id = u.id) AS follower_count,
       (SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id) AS following_count,

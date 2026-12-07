@@ -53,6 +53,7 @@
             <% } %>
           </div>
 
+          <% if (member.username) { %><p class="muted">@<%= member.username %></p><% } %>
           <dl class="member-stats">
             <div><dt>Games</dt><dd><%= member.game_count %></dd></div>
             <div><dt>Reviews</dt><dd><%= member.review_count %></dd></div>

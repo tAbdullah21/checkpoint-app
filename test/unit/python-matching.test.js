@@ -28,3 +28,34 @@ it('keeps dismissed games out of fallback recommendations', () => {
   assert.equal(result.engine, 'fallback');
   assert.deepEqual(result.picks, []);
 });
+
+const { matchingInput, validateOutput, pythonMatchingAsync } = require('../../lib/python-matching');
+it('sends only the matching fields, excluding identity and written content', () => {
+  const input = matchingInput(games, {...taste, email:'private@example.test', password_hash:'secret', history:[{...taste.history[0], user_id:8, review_text:'private'}]});
+  assert.equal(JSON.stringify(input).includes('private'),false);
+  assert.equal(JSON.stringify(input).includes('secret'),false);
+  assert.equal(input.taste.history[0].user_id,undefined);
+});
+it('rejects malformed, duplicated, excluded and incomplete Python results', () => {
+  const good = pythonMatching(games,taste);
+  assert.equal(good.engine,'python');
+  for (const mutate of [
+    x => { x.picks[0].match=101; },
+    x => { x.picks[0].score=-1; },
+    x => { x.picks.push(x.picks[0]); },
+    x => { x.picks[0].slug='known'; },
+    x => { x.scores=[]; },
+    x => { x.dna=[{label:'RPG',share:NaN}]; },
+  ]) {
+    const bad=structuredClone(good); mutate(bad);
+    assert.throws(() => validateOutput(bad,games,taste));
+  }
+});
+it('runs asynchronously and falls back on missing, invalid and timed-out execution', async () => {
+  assert.equal((await pythonMatchingAsync(games,taste)).engine,'python');
+  for (const options of [{executable:'/missing/python'}, {executable:process.execPath}, {timeout:1}]) {
+    const result=await pythonMatchingAsync(games,taste,options);
+    assert.equal(result.engine,'fallback');
+    assert.equal(result.picks[0].match,null);
+  }
+});

@@ -74,6 +74,7 @@ function pageMix({ slugs, memberIds, reviewIds }) {
     { name: 'Versus', weight: 1, path: () => `/versus?a=${pick(slugs)}&b=${pick(slugs)}` },
     { name: 'Tier list', weight: 1, path: () => '/tiers' },
     { name: 'Search API', weight: 1, path: () => '/api/search?q=el' },
+    { name: 'Save rating', weight: 1, method: 'POST', expect: 302, path: () => `/games/${pick(slugs)}/review`, body: () => ({rating:'4.5', reviewText:''}) },
     { name: 'Helpful vote', weight: 1, method: 'POST', expect: 302, path: () => `/reviews/${pick(reviewIds)}/like` },
   ];
 }
@@ -136,6 +137,7 @@ async function browse({ baseUrl, cookie, proxy, nextPage, until, results }) {
       const response = await fetch(`${baseUrl}${page.path()}`, {
         method,
         redirect: 'manual',
+        body: page.body ? new URLSearchParams(page.body()).toString() : undefined,
         headers: method === 'POST' ? { ...proxy, cookie, origin: baseUrl, 'content-type': 'application/x-www-form-urlencoded' } : { ...proxy, cookie },
       });
       await response.arrayBuffer();
@@ -164,6 +166,23 @@ function printTable(rows) {
   }
 }
 
+// Expand only the throwaway fixture to the final SRS minimum dataset.
+function expandAcceptanceData(file) {
+  const db = new DatabaseSync(file);
+  try {
+    db.exec('PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
+    const hash = db.prepare('SELECT password_hash FROM users LIMIT 1').get().password_hash;
+    const add = db.prepare('INSERT INTO users(name,email,password_hash) VALUES(?,?,?)');
+    for (let i = 0; i < 11; i += 1) add.run(`Load participant ${i + 1}`, `load${i + 1}@checkpoint.test`, hash);
+    const users = db.prepare('SELECT id FROM users').all();
+    const games = db.prepare('SELECT id FROM games ORDER BY id LIMIT 30').all();
+    const entry = db.prepare("INSERT OR IGNORE INTO user_library(user_id,game_id,status) VALUES(?,?,'playing')");
+    for (const user of users) for (const game of games) entry.run(user.id,game.id);
+    db.exec('COMMIT');
+    console.log(`Acceptance fixture: ${users.length} accounts, ${db.prepare('SELECT COUNT(*) AS n FROM games').get().n} games, ${db.prepare('SELECT (SELECT COUNT(*) FROM user_library) + (SELECT COUNT(*) FROM reviews) AS n').get().n} combined records.`);
+  } finally { db.close(); }
+}
+
 async function main() {
   const options = readOptions(process.argv.slice(2));
   const databaseFile = path.join(os.tmpdir(), `checkpoint-load-${process.pid}-${Date.now()}.db`);
@@ -178,6 +197,7 @@ async function main() {
 
     const seed = spawnSync(process.execPath, ['scripts/seed-demo.js'], { cwd: root, env: { ...process.env, DATABASE_PATH: databaseFile }, encoding: 'utf8' });
     if (seed.status !== 0) throw new Error(`The demo data could not be created: ${seed.stderr}`);
+    expandAcceptanceData(databaseFile);
     const data = new DatabaseSync(databaseFile, { readOnly: true });
     const demo = {
       emails: data.prepare("SELECT email FROM users WHERE email LIKE '%@demo.checkpoint.local' ORDER BY id").all().map((row) => row.email),
@@ -211,7 +231,11 @@ async function main() {
     const total = { name: 'All requests', ...summarize(allTimes), errors: rows.reduce((sum, row) => sum + row.errors, 0) };
     printTable([...rows, total]);
 
-    const met = total.p95 <= options.p95 && total.errors === 0;
+    const checked = new DatabaseSync(databaseFile, { readOnly:true });
+    const valid = checked.prepare('PRAGMA integrity_check').get().integrity_check === 'ok' && checked.prepare('PRAGMA foreign_key_check').all().length === 0;
+    checked.close();
+    console.log(`Database integrity after workload: ${valid ? 'ok' : 'FAILED'}`);
+    const met = total.p95 <= options.p95 && total.errors === 0 && valid;
     console.log(`\nThroughput: ${formatCount(Math.round(total.count / elapsed))} requests per second.`);
     console.log(`Goal (NFR-14): ${GOAL.percentile}% of requests within ${options.p95} ms and none failing: ${met ? 'met' : 'NOT met'} (p${GOAL.percentile} ${formatMs(total.p95)}, ${total.errors} failed).`);
     if (server.errors()) console.log(`\nThe server wrote errors:\n${server.errors()}`);

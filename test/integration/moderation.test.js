@@ -143,7 +143,8 @@ describe('the moderation queue', () => {
   });
 
   it('keeps a reply and tells only the reporter', async () => {
-    await moderator.post(`/moderation/reply/${replyId}/keep`);
+    await moderator.post(`/moderation/reply/${replyId}/keep`, { decisionNote: 'Reviewed: this reply does not violate the community rules.' });
+    assert.equal(db.prepare("SELECT decision_note FROM moderation_log WHERE action='keep_reply' ORDER BY id DESC LIMIT 1").get().decision_note, 'Reviewed: this reply does not violate the community rules.');
     assert.equal(await notice(moderator), 'The reply stays up. 1 reporter was told.');
     assert.ok((await reviewOf('elden-ring')).includes('Anyone selling a used console?'));
     assert.ok((await inboxText(reporter)).includes('The reply you reported on <a href="/games/elden-ring#reviews">Elden Ring</a> was checked by a moderator and stays up.'));

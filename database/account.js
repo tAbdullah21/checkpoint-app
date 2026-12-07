@@ -18,7 +18,7 @@ const statements = {
   deleteUser: db.prepare('DELETE FROM users WHERE id = ?'),
   forgetModeratedText: db.prepare("UPDATE moderation_log SET content = '' WHERE author_id = ?"),
   account: db.prepare(`
-    SELECT id, name, email, bio, steam_id, psn_id, xbox_id, steam_visible, psn_visible, xbox_visible,
+    SELECT id, name, username, email, bio, steam_id, psn_id, xbox_id, steam_visible, psn_visible, xbox_visible,
       preferred_platform, favorite_genres, profile_public, created_at
     FROM users WHERE id = ?
   `),

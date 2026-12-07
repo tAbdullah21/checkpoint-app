@@ -3,7 +3,7 @@
 // same whether or not an account uses the address, so it cannot be used to find out who is a member. Resetting
 // signs the member out everywhere and they then log in as usual (OWASP Forgot Password Cheat Sheet).
 const express = require('express');
-const { findUserByEmail, findUserById } = require('../database/database');
+const { transaction, findUserByEmail, findUserById } = require('../database/database');
 const { updatePasswordHash } = require('../database/account');
 const { consumePasswordReset, createPasswordReset, findValidPasswordReset, recordSecurityEvent } = require('../database/security');
 const { destroyAllSessions } = require('../database/session-store');
@@ -13,6 +13,11 @@ const { createResetToken, hashResetToken, isResetToken, loginLimiter, loginLimit
 
 const router = express.Router();
 const RESET_MINUTES = 30;
+const { smtpConfigured } = require('../lib/smtp');
+router.use('/forgot-password', (req, res, next) => {
+  if (process.env.NODE_ENV === 'production' && !smtpConfigured()) return renderRequestForm(res, { status:503, errors:['Password recovery is temporarily unavailable. Please try again later.'] });
+  next();
+});
 
 // The pages carry the token in their address: no browser or proxy keeps them, and no Referer header takes
 // the token to another site.
@@ -107,10 +112,14 @@ router.post('/reset-password/:token', async (req, res, next) => {
     const passwordHash = await hashPassword(password);
     // Using the link up and saving the password happen together; a second request with the same link (sent
     // while bcrypt was running) finds it used.
-    const userId = consumePasswordReset(hashResetToken(req.params.token));
+    const userId = transaction(() => {
+      const id = consumePasswordReset(hashResetToken(req.params.token));
+      if (!id) return null;
+      updatePasswordHash(id, passwordHash);
+      destroyAllSessions(id);
+      return id;
+    });
     if (!userId) return renderInvalidLink(res);
-    updatePasswordHash(userId, passwordHash);
-    destroyAllSessions(userId);
     recordSecurityEvent(userId, 'password_reset', req.get('user-agent'));
     const member = findUserById(userId);
     sendMail({ to: member.email, ...passwordChangedMessage({ name: member.name, how: 'reset', resetLink: publicUrl('/forgot-password') }) });

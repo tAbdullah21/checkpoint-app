@@ -14,7 +14,7 @@
       <% if (preview) { %><span class="preview-badge" aria-hidden="true"><%- icon('play') %>Trailer</span><% } %>
     </a>
     <div class="game-card-top">
-      <span class="rating-pill" title="Checkpoint rating"><%- icon('star') %><%= Number(game.rating).toFixed(1) %></span>
+      <span class="rating-pill" title="<%= game.review_count ? plural(game.review_count, 'member rating') : 'Catalogue rating' %>"><%- icon('star') %><%= Number(game.rating).toFixed(1) %></span>
       <% if (showMatch) { %><span class="match-chip" title="How well this game fits your taste"><%= cardMatch %>% match</span><% } %>
     </div>
     <div class="game-card-bottom">

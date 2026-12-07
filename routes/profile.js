@@ -1,6 +1,6 @@
 const express = require('express');
-const { findUserById, updateUserProfile } = require('../database/database');
-const { requireLogin } = require('../lib/auth');
+const { usernameTaken, findUserById, updateUserProfile } = require('../database/database');
+const { requireLogin, normalizeUsername, usernameErrors } = require('../lib/auth');
 const { memberPage } = require('../lib/member-page');
 const { characterLength } = require('../lib/text');
 
@@ -30,6 +30,7 @@ function splitGenres(value = '') {
 function profileValues(user) {
   return {
     name: user.name,
+    username: user.username,
     bio: user.bio || '',
     steamId: user.steam_id || '',
     psnId: user.psn_id || '',
@@ -135,8 +136,10 @@ router.post('/profile/edit', (req, res, next) => {
   const xboxId = (req.body.xboxId || '').trim();
   const preferredPlatform = (req.body.preferredPlatform || '').trim();
   const favoriteGenres = normalizeGenres(req.body.favoriteGenres);
+  const username = normalizeUsername(req.body.username ?? findUserById(req.session.user.id).username);
   const values = {
     name,
+    username,
     bio,
     steamId,
     psnId,
@@ -149,6 +152,10 @@ router.post('/profile/edit', (req, res, next) => {
     profilePublic: req.body.profilePublic === 'on',
   };
   const errors = validateProfile(values);
+  const current = findUserById(req.session.user.id);
+  errors.push(...usernameErrors(username, current.username));
+  const taken = usernameTaken(username, current.id);
+  if (taken) errors.push('That username is already taken.');
 
   if (errors.length > 0) {
     return res.status(422).render('edit-profile', {

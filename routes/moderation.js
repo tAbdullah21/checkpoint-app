@@ -89,7 +89,12 @@ function decide(decision) {
         }
         result = removeContent({ kind, id: target.id, moderatorId: req.session.user.id, reason });
       } else {
-        result = keepContent({ kind, id: target.id, moderatorId: req.session.user.id });
+        const decisionNote = String(req.body.decisionNote || 'Reviewed the reported content; no community rule violation found.').trim();
+        if ([...decisionNote].length < 3 || [...decisionNote].length > 300) {
+          req.session.notice = { type: 'info', message: 'Enter a decision reason between 3 and 300 characters.' };
+          return res.redirect('/moderation');
+        }
+        result = keepContent({ kind, id: target.id, moderatorId: req.session.user.id, decisionNote });
       }
 
       const told = plural(result.reporters.length, 'reporter');

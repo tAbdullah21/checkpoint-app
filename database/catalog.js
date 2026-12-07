@@ -128,13 +128,15 @@ function readCuratedAppIds(file = CURATED_FILE) {
 // adds every other catalogue game that is not already in the database and refreshes the media of the ones that are.
 // Hand-picked games keep their own title, text, genre, rating and cover file.
 function loadCatalog(db, { file = CATALOG_FILE, curatedFile = CURATED_FILE } = {}) {
+  const managed = db.prepare('PRAGMA table_info(games)').all().some((c) => c.name === 'operator_managed');
+  const unmanaged = managed ? ' AND operator_managed = 0' : '';
   const games = readCatalog(file);
   const curated = readCuratedAppIds(curatedFile);
   const byAppId = new Map(games.map((game) => [game.appid, game]));
 
   const linkCurated = db.prepare(`
     UPDATE games SET steam_appid = ?, trailer_path = ?, media = ?
-    WHERE slug = ? AND (steam_appid IS NULL OR steam_appid = ?)
+    WHERE slug = ? AND (steam_appid IS NULL OR steam_appid = ?)${unmanaged}
   `);
   const insert = db.prepare(`
     INSERT INTO games (slug, title, release_year, genre, rating, image, description, platforms, tags, steam_appid, trailer_path, media)
@@ -144,7 +146,7 @@ function loadCatalog(db, { file = CATALOG_FILE, curatedFile = CURATED_FILE } = {
   const known = db.prepare('SELECT 1 FROM games WHERE steam_appid = ?');
   // Catalogue games also take the newest checked title and release year (hand-picked games are linked above and
   // keep their own).
-  const refresh = db.prepare('UPDATE games SET title = ?, release_year = ?, trailer_path = ?, media = ? WHERE steam_appid = ?');
+  const refresh = db.prepare(`UPDATE games SET title = ?, release_year = ?, trailer_path = ?, media = ? WHERE steam_appid = ?${unmanaged}`);
 
   let added = 0;
   db.exec('BEGIN IMMEDIATE');

@@ -58,6 +58,8 @@
                     <button class="button button-danger button-sm" type="submit"><%- icon('trash') %>Remove <%= item.kind %></button>
                   </form>
                   <form action="/moderation/<%= item.kind %>/<%= item.targetId %>/keep" method="post">
+                    <label for="decision-<%= item.kind %>-<%= item.targetId %>">Reason for keeping</label>
+                    <input class="input" id="decision-<%= item.kind %>-<%= item.targetId %>" name="decisionNote" minlength="3" maxlength="300" required value="No community rule violation found.">
                     <button class="button button-secondary button-sm" type="submit"><%- icon('check') %>Keep it</button>
                   </form>
                 </div>

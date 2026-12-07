@@ -38,12 +38,23 @@
   function dismissToast(toast) {
     if (!toast || toast.classList.contains('is-leaving')) return;
     toast.classList.add('is-leaving');
-    window.setTimeout(() => toast.remove(), 230);
+    window.setTimeout(() => toast.remove(), prefersReducedMotion ? 0 : 230);
   }
 
   function armToast(toast) {
     $('[data-toast-close]', toast)?.addEventListener('click', () => dismissToast(toast));
-    window.setTimeout(() => dismissToast(toast), 6000);
+    let timer;
+    const pause = () => window.clearTimeout(timer);
+    const resume = () => {
+      pause();
+      if (toast.matches(':hover') || toast.contains(document.activeElement)) return;
+      timer = window.setTimeout(() => dismissToast(toast), toast.classList.contains('toast-error') ? 12000 : 6000);
+    };
+    toast.addEventListener('mouseenter', pause);
+    toast.addEventListener('mouseleave', resume);
+    toast.addEventListener('focusin', pause);
+    toast.addEventListener('focusout', () => window.setTimeout(resume, 0));
+    resume();
   }
 
   function showToast(message, type = 'success') {
@@ -68,23 +79,43 @@
 
   // Sends a form to its normal action but asks for JSON. Same-origin fetches carry the Origin header,
   // so the server's cross-site request check still applies.
+  async function readFormResponse(response) {
+    if (response.status === 401 || (response.redirected && new URL(response.url).pathname === '/login')) {
+      throw new Error('Your session has expired. Please sign in again.');
+    }
+    try {
+      return await response.json();
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
+      return null;
+    }
+  }
+
   async function postForm(form, extra = {}) {
     const body = new URLSearchParams(new FormData(form));
     for (const [key, value] of Object.entries(extra)) {
       if (value === null) body.delete(key);
       else body.set(key, value);
     }
-    const response = await fetch(form.action, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
-      credentials: 'same-origin',
-      body,
-    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 20000);
+    let response;
     let data;
     try {
-      data = await response.json();
-    } catch {
-      data = null;
+      response = await fetch(form.action, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+        credentials: 'same-origin',
+        body,
+        signal: controller.signal,
+      });
+      data = await readFormResponse(response);
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error('Request timed out. Refresh to check whether your change was saved.', { cause: error });
+      if (error instanceof TypeError) throw new Error('Connection lost. Check your connection and refresh to check whether your change was saved.', { cause: error });
+      throw error;
+    } finally {
+      window.clearTimeout(timer);
     }
     if (!response.ok || !data || data.ok === false) {
       throw new Error(data?.message || 'Something went wrong. Please try again.');
@@ -235,6 +266,13 @@
     let activeIndex = 0;
     let requestCounter = 0;
     let debounceTimer = null;
+    let searchController = null;
+    const cancelSearch = () => {
+      ++requestCounter;
+      window.clearTimeout(debounceTimer);
+      searchController?.abort();
+      paletteResults.removeAttribute('aria-busy');
+    };
 
     const items = () => $$('.palette-item', paletteResults);
 
@@ -315,17 +353,33 @@
         render(query, []);
         return;
       }
+      searchController = new AbortController();
+      const controller = searchController;
+      const timeout = window.setTimeout(() => controller.abort(), 10000);
+      paletteResults.setAttribute('aria-busy', 'true');
       try {
-        const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { headers: { Accept: 'application/json' } });
-        const data = response.ok ? await response.json() : { results: [] };
+        const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, {
+          headers: { Accept: 'application/json' }, signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Search unavailable');
+        const data = await response.json();
         if (requestId === requestCounter) render(query, data.results || []);
       } catch {
-        if (requestId === requestCounter) render(query, []);
+        if (requestId === requestCounter) {
+          render('', []);
+          const message = element('p', 'palette-empty', 'Search is unavailable. Try again or browse games.');
+          message.setAttribute('role', 'status');
+          paletteResults.prepend(message);
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        if (requestId === requestCounter) paletteResults.removeAttribute('aria-busy');
       }
     };
 
     const openPalette = () => {
       if (palette.open) return;
+      cancelSearch();
       palette.showModal();
       paletteInput.value = '';
       render('', []);
@@ -339,6 +393,7 @@
       });
     });
 
+    palette.addEventListener('close', cancelSearch);
     $('[data-palette-close]')?.addEventListener('click', () => palette.close());
     palette.addEventListener('click', (event) => {
       if (event.target === palette) palette.close();
@@ -360,7 +415,9 @@
     });
 
     paletteInput.addEventListener('input', () => {
-      window.clearTimeout(debounceTimer);
+      cancelSearch();
+      paletteInput.removeAttribute('aria-activedescendant');
+      paletteResults.replaceChildren();
       debounceTimer = window.setTimeout(search, 150);
     });
 

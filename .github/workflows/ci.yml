@@ -1,0 +1,54 @@
+# Runs on every push and pull request: install, dependency audit, syntax check, lint, unit + integration tests
+# (also in two more time zones), smoke test.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Python matching tests
+        run: npm run test:python
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Known vulnerabilities in run-time dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Syntax check
+        run: npm run check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit and integration tests with coverage
+        run: npm run coverage
+
+      # Dates must not depend on the machine's clock zone (the site uses DISPLAY_TIME_ZONE).
+      - name: Tests on machines in other time zones
+        run: |
+          TZ=America/Los_Angeles npm test
+          TZ=Pacific/Kiritimati npm test
+
+      - name: Smoke test
+        run: npm run test:smoke

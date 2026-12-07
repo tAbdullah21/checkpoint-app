@@ -134,6 +134,8 @@ class Client {
   }
 
   post(pathname, form = {}, options = {}) {
+    // Legacy fixtures get a deterministic username; explicit values are never replaced.
+    if (pathname === '/register' && !Object.hasOwn(form, 'username')) form = { ...form, username: 'test_' + require('node:crypto').createHash('sha256').update(String(form.email).toLowerCase()).digest('hex').slice(0, 16) };
     return this.request(pathname, { ...options, method: 'POST', form });
   }
 

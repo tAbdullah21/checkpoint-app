@@ -93,11 +93,11 @@ describe('member dashboard', () => {
     await rami.post('/library/subnautica/add', { status: 'want_to_play', returnTo: '/library' });
 
     const library = (await rami.get('/library')).body;
-    assert.ok(library.includes('from your top picks'), 'one game on the wishlist is not enough to spin');
+    assert.ok(library.includes('from your wishlist'), 'one wishlist game is a valid choice');
     const candidates = pickerCandidates(library);
-    assert.equal(candidates.length, 8);
+    assert.equal(candidates.length, 1);
     assert.deepEqual(candidates, pickerCandidates((await rami.get('/')).body), 'the same games as on the dashboard');
-    assert.ok(!candidates.some((candidate) => ['elden-ring', 'subnautica'].includes(candidate.slug)), 'only games not in the library');
+    assert.deepEqual(candidates.map((candidate) => candidate.slug), ['subnautica']);
 
     await rami.post('/library/stardew-valley/add', { status: 'want_to_play', returnTo: '/library' });
     const wishlist = (await rami.get('/library')).body;

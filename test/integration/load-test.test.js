@@ -33,7 +33,6 @@ describe('load test statistics', () => {
 describe('a short run', () => {
   it('serves every request of three members for a second, then cleans up', async () => {
     const leftovers = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('checkpoint-load-'));
-    const before = leftovers();
     // A generous goal: this run checks that nothing fails, not how fast this computer is.
     const child = spawn(process.execPath, ['scripts/load-test.js', '--members=3', '--seconds=1', '--p95=10000'], {
       cwd: path.join(__dirname, '..', '..'),
@@ -50,6 +49,6 @@ describe('a short run', () => {
     assert.equal(code, 0, output);
     assert.match(output, /^All requests\s+[\d,]+ /m);
     assert.match(output, /Goal \(NFR-14\): 95% of requests within 10000 ms and none failing: met \(p95 \d+ ms, 0 failed\)\./);
-    assert.deepEqual(leftovers(), before, 'the throwaway database is deleted');
+    assert.deepEqual(leftovers().filter((name) => name.startsWith(`checkpoint-load-${child.pid}-`)), [], 'the throwaway database is deleted');
   });
 });

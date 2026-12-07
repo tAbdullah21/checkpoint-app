@@ -56,6 +56,7 @@ async function request(path, options = {}) {
 }
 
 function formBody(values) {
+  if (values.confirmPassword && values.name && !Object.hasOwn(values, 'username')) values = { ...values, username: 'smoke_' + require('node:crypto').createHash('sha256').update(String(values.email)).digest('hex').slice(0, 16) };
   const parameters = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) {
     if (Array.isArray(value)) {

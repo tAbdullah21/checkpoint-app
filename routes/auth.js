@@ -1,5 +1,5 @@
 const express = require('express');
-const { createUser, findUserByEmail, listGamesForUser } = require('../database/database');
+const { createUser, findUserByEmail, listGamesForUser, usernameTaken } = require('../database/database');
 const { notifyFromCheckpoint } = require('../database/notifications');
 const { recordSecurityEvent } = require('../database/security');
 const {
@@ -10,6 +10,8 @@ const {
   hashPassword,
   isEmailAddress,
   normalizeEmail,
+  normalizeUsername,
+  usernameErrors,
   passwordErrors,
   passwordMatches,
   redirectAuthenticatedUser,
@@ -33,7 +35,7 @@ router.use(['/login', '/register', '/forgot-password', '/reset-password'], (req,
   next();
 });
 
-function validateRegistration({ name, email, password, confirmPassword }) {
+function validateRegistration({ name, username, email, password, confirmPassword }) {
   const errors = [];
 
   if (characterLength(name) < 2 || characterLength(name) > 60) {
@@ -44,7 +46,7 @@ function validateRegistration({ name, email, password, confirmPassword }) {
     errors.push('Enter a valid email address.');
   }
 
-  return errors.concat(passwordErrors(password, confirmPassword));
+  return errors.concat(usernameErrors(username), passwordErrors(password, confirmPassword));
 }
 
 // Where to go after logging in or signing up: the page named in ?next= (the "Log in" links carry it), else
@@ -61,7 +63,7 @@ router.get('/register', redirectAuthenticatedUser, (req, res) => {
   res.render('register', {
     title: 'Create your account',
     errors: [],
-    values: { name: '', email: '' },
+    values: { name: '', username: '', email: '' },
     next: nextPath(req.query.next),
   });
 });
@@ -75,16 +77,19 @@ router.post('/register', redirectAuthenticatedUser, async (req, res, next) => {
     return res.status(429).render('register', {
       title: 'Create your account',
       errors: [`Too many registration attempts from this IP. Try again in ${Math.ceil(registerRetryAfter / 60)} minutes.`],
-      values: { name: '', email: '' },
+      values: { name: '', username: '', email: '' },
       next: nextPath(req.body.next),
     });
   }
 
   const name = (req.body.name || '').trim().replace(/\s+/g, ' ');
   const email = normalizeEmail(req.body.email);
+  const username = normalizeUsername(req.body.username);
   const password = req.body.password || '';
   const confirmPassword = req.body.confirmPassword || '';
-  const errors = validateRegistration({ name, email, password, confirmPassword });
+  const errors = validateRegistration({ name, username, email, password, confirmPassword });
+
+  if (usernameTaken(username)) errors.push('That username is already taken. Choose another.');
 
   if (findUserByEmail(email)) {
     errors.push('An account with this email already exists.');
@@ -95,14 +100,14 @@ router.post('/register', redirectAuthenticatedUser, async (req, res, next) => {
     return res.status(422).render('register', {
       title: 'Create your account',
       errors,
-      values: { name, email },
+      values: { name, username, email },
       next: nextPath(req.body.next),
     });
   }
 
   try {
     const passwordHash = await hashPassword(password);
-    const user = createUser({ name, email, passwordHash });
+    const user = createUser({ name, username, email, passwordHash });
     registerLimiter.reset(registerIpKey);
     recordSecurityEvent(user.id, 'account_created', req.get('user-agent'));
     const returnTo = pageAfterLogin(req);
@@ -113,11 +118,11 @@ router.post('/register', redirectAuthenticatedUser, async (req, res, next) => {
     }, (error) => (error ? next(error) : res.redirect(`/welcome?next=${encodeURIComponent(returnTo === '/' ? '/for-you' : returnTo)}`)));
   } catch (error) {
     registerLimiter.recordFailure(registerIpKey);
-    if (error.code === 'ERR_SQLITE_CONSTRAINT_UNIQUE') {
+    if (error.code === 'ERR_SQLITE_CONSTRAINT_UNIQUE' || error.errcode === 2067) {
       return res.status(422).render('register', {
         title: 'Create your account',
-        errors: ['An account with this email already exists.'],
-        values: { name, email },
+        errors: [usernameTaken(username) ? 'That username is already taken. Choose another.' : 'An account with this email already exists.'],
+        values: { name, username, email },
         next: nextPath(req.body.next),
       });
     }

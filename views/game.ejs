@@ -61,7 +61,7 @@
               <strong class="score-number" data-count-up="<%= ratingNumber %>" data-decimals="1"><%= ratingNumber %></strong>
               <div>
                 <span class="stars" role="img" aria-label="<%= game.rating %> out of 5 stars"><%- starString(game.rating) %></span>
-                <small><%= game.review_count ? plural(game.review_count, 'member rating') : 'Catalogue rating until members review it' %></small>
+                <small><%= game.review_count ? plural(game.review_count, 'member rating') : 'Catalogue rating · no member ratings yet' %></small>
               </div>
             </div>
             <% if (match) { %>
@@ -399,7 +399,7 @@
     <aside class="game-aside">
       <section class="panel" aria-labelledby="ratings-title">
         <div class="panel-head">
-          <h2 id="ratings-title"><%- icon('star') %>Community score</h2>
+          <h2 id="ratings-title"><%- icon('star') %><%= game.review_count ? 'Community score' : 'Catalogue score' %></h2>
         </div>
         <div class="rating-summary">
           <strong><%= ratingNumber %></strong>
